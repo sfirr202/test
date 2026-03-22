@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>クイズ早押しボタン</title>
+<script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700;900&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  :root {
+    --team-color: #F25C54;
+    --team-dark: #C03030;
+    --orange: #f78419;
+    --orange-dark: #ff5900;
+    --orange-pale: #FFF3DC;
+  }
+
+  body {
+    font-family: 'Roboto', 'Noto Sans JP', sans-serif;
+    background: var(--orange-pale);
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Background diagonal stripe */
+  @keyframes stripe-flow {
+    from { background-position: 0 0; }
+    to   { background-position: 28px 28px; }
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      -45deg,
+      rgba(255,123,0,0.06) 0px, rgba(255,123,0,0.06) 2px,
+      transparent 2px, transparent 20px
+    );
+    z-index: 0;
+    pointer-events: none;
+    animation: stripe-flow 6s linear infinite;
+  }
+
+  /* === HEADER === */
+  .header {
+    flex-shrink: 0;
+    background: linear-gradient(95deg, var(--orange) 0%, var(--orange-dark) 100%);
+    /* background:  var(--orange) 0%; */
+
+    padding: clamp(10px, 2vh, 18px) 24px clamp(8px, 1.5vh, 14px);
+    text-align: center;
+    position: relative;
+    box-shadow: 0 4px 0 rgba(0,0,0,0.15), 0 6px 16px rgba(200,80,0,0.2);
+    z-index: 1;
+  }
+  .header::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 4px;
+    background: repeating-linear-gradient(
+      90deg, #fff 0px, #fff 10px, rgba(255,208,128,0.6) 10px, rgba(255,208,128,0.6) 20px
+    );
+    opacity: 0.4;
+  }
+  .header-title {
+    font-size: clamp(11px, 1.8vw, 15px);
+    font-weight: 900;
+    color: rgba(255,255,255,0.7);
+    letter-spacing: 0.35em;
+  }
+
+  /* === MAIN CONTENT === */
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(8px, 3vh, 30px);
+    padding: clamp(6px, 1.5vh, 16px) 16px clamp(8px, 2vh, 20px);
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Team name badge */
+  .team-badge {
+    background: var(--team-color);
+    border-radius: clamp(16px, 4vw, 28px);
+    padding: clamp(14px, 2.5vh, 22px) clamp(28px, 7vw, 48px);
+    box-shadow:
+      0 6px 0 var(--team-dark),
+      0 10px 24px rgba(0,0,0,0.2);
+    border: none;
+    position: relative;
+    overflow: hidden;
+  }
+  .team-badge::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 40%;
+    background: rgba(255,255,255,0.15);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .team-name {
+    font-size: clamp(28px, 7vw, 48px);
+    font-weight: 900;
+    color: #fff;
+    letter-spacing: 1px;
+    text-shadow: 0 2px 0 rgba(0,0,0,0.2);
+  }
+
+  /* Status pill */
+  .status-pill {
+    padding: clamp(8px, 1.5vh, 14px) clamp(20px, 6vw, 36px);
+    border-radius: 50px;
+    font-size: clamp(14px, 3.5vw, 20px);
+    font-weight: 900;
+    letter-spacing: 0.1em;
+    background: #fff;
+    color: #888;
+    border: 2px solid #EEE5D5;
+    box-shadow: 0 3px 0 rgba(0,0,0,0.08);
+    min-width: clamp(160px, 50vw, 260px);
+    text-align: center;
+    transition: background 0.25s, color 0.25s, border-color 0.25s;
+  }
+  .status-pill.ready {
+    background: #fff;
+    color: #22c55e;
+    border-color: #86efac;
+  }
+  .status-pill.pushed {
+    background: var(--team-color);
+    color: #fff;
+    border-color: var(--team-color);
+    box-shadow: 0 3px 0 var(--team-dark), 0 6px 20px rgba(0,0,0,0.15);
+  }
+  .status-pill.locked {
+    background: #fee2e2;
+    color: #ef4444;
+    border-color: #fca5a5;
+  }
+
+  /* === BUZZER BUTTON === */
+  /* ボタンサイズ: 画面の短辺の55%、最大55vh */
+  :root { --btn-size: min(77vw, 68vh, 380px); }
+
+  .btn-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Outer glow ring */
+  .btn-glow {
+    position: absolute;
+    width: calc(var(--btn-size) * 1.25);
+    height: calc(var(--btn-size) * 1.25);
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--team-color) 0%, transparent 70%);
+    opacity: 0.18;
+    pointer-events: none;
+  }
+
+  /* Shadow base */
+  .btn-shadow {
+    position: absolute;
+    bottom: calc(var(--btn-size) * -0.075);
+    /* width: var(--btn-size); */
+    height: calc(var(--btn-size) * 0.12);
+    border-radius: 50%;
+    background: rgba(0,0,0,0.18);
+    filter: blur(10px);
+    pointer-events: none;
+    transition: transform 0.12s, opacity 0.12s;
+  }
+
+  .quiz-button {
+    position: relative;
+    width: var(--btn-size);
+    height: var(--btn-size);
+    border-radius: 50%;
+    border: none;
+    cursor: pointer;
+    outline: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--btn-size) * 0.02);
+    background:
+      radial-gradient(circle at 38% 32%, rgba(255,255,255,0.55) 0%, transparent 55%),
+      radial-gradient(circle at 62% 68%, rgba(0,0,0,0.15) 0%, transparent 50%),
+      var(--team-color);
+    box-shadow:
+      0 0 0 calc(var(--btn-size) * 0.025) var(--team-dark),
+      0 calc(var(--btn-size) * 0.065) 0 var(--team-dark),
+      0 calc(var(--btn-size) * 0.085) calc(var(--btn-size) * 0.12) rgba(0,0,0,0.3),
+      inset 0 4px 12px rgba(255,255,255,0.35),
+      inset 0 -4px 12px rgba(0,0,0,0.15);
+    transition: transform 0.1s, box-shadow 0.1s;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .quiz-button:active:not(.disabled) {
+    transform: translateY(calc(var(--btn-size) * 0.058));
+    box-shadow:
+      0 0 0 calc(var(--btn-size) * 0.025) var(--team-dark),
+      0 calc(var(--btn-size) * 0.008) 0 var(--team-dark),
+      0 calc(var(--btn-size) * 0.025) calc(var(--btn-size) * 0.06) rgba(0,0,0,0.25),
+      inset 0 4px 12px rgba(255,255,255,0.3),
+      inset 0 -4px 12px rgba(0,0,0,0.15);
+  }
+
+  .quiz-button.disabled {
+    cursor: not-allowed;
+    filter: saturate(0.5) brightness(0.85);
+    box-shadow:
+      0 0 0 calc(var(--btn-size) * 0.025) rgba(0,0,0,0.25),
+      0 calc(var(--btn-size) * 0.016) 0 rgba(0,0,0,0.2),
+      0 calc(var(--btn-size) * 0.033) calc(var(--btn-size) * 0.066) rgba(0,0,0,0.15),
+      inset 0 4px 12px rgba(255,255,255,0.2);
+  }
+
+  .quiz-button.winner {
+    background:
+      radial-gradient(circle at 38% 32%, rgba(255,255,255,0.6) 0%, transparent 55%),
+      var(--team-color);
+    box-shadow:
+      0 0 0 calc(var(--btn-size) * 0.025) var(--team-dark),
+      0 calc(var(--btn-size) * 0.065) 0 var(--team-dark),
+      0 calc(var(--btn-size) * 0.085) calc(var(--btn-size) * 0.165) rgba(0,0,0,0.3),
+      0 0 calc(var(--btn-size) * 0.25) var(--team-color),
+      inset 0 4px 12px rgba(255,255,255,0.4),
+      inset 0 -4px 12px rgba(0,0,0,0.1);
+  }
+
+  .btn-label {
+    font-size: calc(var(--btn-size) * 0.2);
+    font-weight: 900;
+    color: #fff;
+    letter-spacing: 0.08em;
+    /* text-shadow:
+      0 calc(var(--btn-size) * 0.016) 0 var(--team-dark),
+      0 calc(var(--btn-size) * 0.025) calc(var(--btn-size) * 0.05) rgba(0,0,0,0.3); */
+    line-height: 1;
+  }
+
+  .btn-sub {
+    font-size: calc(var(--btn-size) * 0.055);
+    font-weight: 700;
+    color: rgba(255,255,255,0.7);
+    letter-spacing: 0.2em;
+  }
+
+  /* === BOTTOM INSTRUCTION === */
+  .instruction {
+    font-size: clamp(14px, 2.5vw, 14px);
+    font-weight: 700;
+    color: #6d5312;
+    letter-spacing: 0.15em;
+    opacity: 0.6;
+    margin-top: 29px;
+  }
+</style>
+</head>
+<body>
+
+  <div class="header">
+    <img src="./image/logo_tate.png" alt="パネルクイズ アタック25" style="height:80px; width:auto; object-fit:contain; display:block; margin:0 auto;">
+  </div>
+
+  <div class="main">
+    <div class="team-badge">
+      <div id="teamName" class="team-name">team01</div>
+    </div>
+
+    <div id="statusPill" class="status-pill">接続中...</div>
+
+    <div class="btn-wrap">
+      <div class="btn-glow"></div>
+      <div class="btn-shadow" id="btnShadow"></div>
+      <button id="pushBtn" class="quiz-button">
+        <div class="btn-label">PUSH</div>
+        <div class="btn-sub">早押し</div>
+      </button>
+    </div>
+
+    <div class="instruction">ボタンを押して早押し！</div>
+  </div>
+
+  <audio id="buttonAudio" preload="auto" playsinline src="./button.mp3?v=ably"></audio>
+
+<script>
+(async function() {
+  const params = new URLSearchParams(location.search);
+  const teamId = params.get('team') || 'team01';
+  const API_URL = 'https://idservice.jp/bs_birthday/26.03/bs_quiz_system/panel_api.php';
+  const publishKey = 'dhHdPw.p0GOBg:49oGUpRr8fw4nL9MkSb182EE1ttNTpLv89_gUraEDVM';
+  const subscribeKey = 'dhHdPw.bVBfWg:yuIQBACOq-h5tDkPi1DAVbbmrDCJlFmsY8vsG8kBvKs';
+
+  const teamMap = {
+    team01: { color: '#F25C54', dark: '#C03030', label: 'Team01' },
+    team02: { color: '#29C5E3', dark: '#1A8FAA', label: 'Team02' },
+    team03: { color: '#76C855', dark: '#4A9030', label: 'Team03' },
+    team04: { color: '#F4D05B', dark: '#C4A020', label: 'Team04' }
+  };
+  const team = teamMap[teamId] || teamMap.team01;
+
+  // Apply team colors
+  document.documentElement.style.setProperty('--team-color', team.color);
+  document.documentElement.style.setProperty('--team-dark', team.dark);
+
+  const nameEl    = document.getElementById('teamName');
+  const statusEl  = document.getElementById('statusPill');
+  const btn       = document.getElementById('pushBtn');
+  const shadowEl  = document.getElementById('btnShadow');
+  const audioEl   = document.getElementById('buttonAudio');
+
+  nameEl.textContent = team.label;
+
+  let currentLocked = false;
+
+  const setStatus = (type, text) => {
+    statusEl.className = 'status-pill ' + type;
+    statusEl.textContent = text;
+  };
+
+  const setDisabled = (disabled, isWinner = false) => {
+    btn.disabled = disabled;
+    btn.classList.toggle('disabled', disabled && !isWinner);
+    btn.classList.toggle('winner', isWinner);
+    shadowEl.style.opacity = disabled ? '0.5' : '1';
+  };
+
+  const unlockAudio = async () => {
+    try {
+      audioEl.currentTime = 0;
+      const r = audioEl.play();
+      if (r && typeof r.then === 'function') await r;
+      audioEl.pause();
+      audioEl.currentTime = 0;
+    } catch (e) {}
+  };
+
+  const playButtonSound = async () => {
+    try {
+      audioEl.currentTime = 0;
+      const r = audioEl.play();
+      if (r && typeof r.then === 'function') await r;
+    } catch (e) {}
+  };
+
+  const loadState = async () => {
+    try {
+      const res = await fetch(`${API_URL}?action=get_state`);
+      const json = await res.json();
+      if (!json.ok) return;
+
+      const buzzer = json.data?.buzzer || {};
+      currentLocked = !!buzzer.isLocked;
+      const winner = buzzer.winnerTeam || '';
+
+      if (currentLocked) {
+        const isWinner = winner === teamId;
+        setDisabled(true, isWinner);
+        setStatus(isWinner ? 'pushed' : 'locked', isWinner ? '🎉 押した！' : '🔒 ロック中');
+      } else {
+        setDisabled(false);
+        setStatus('ready', '✅ 受付中');
+      }
+    } catch (e) {}
+  };
+
+  const pub = new Ably.Realtime({ key: publishKey });
+  const controlChannel = pub.channels.get('quiz-control');
+  const sub = new Ably.Realtime({ key: subscribeKey });
+  const stateChannel = sub.channels.get('quiz-monitor');
+
+  pub.connection.once('connected', async () => {
+    setStatus('', '受付確認中...');
+    try {
+      await fetch(`${API_URL}?action=buzzer_online`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ teamId, isOnline: true })
+      });
+    } catch (e) {}
+    await loadState();
+  });
+
+  stateChannel.subscribe('panel.updated', async () => {
+    await loadState();
+  });
+
+  btn.addEventListener('click', async () => {
+    if (btn.disabled || currentLocked) return;
+
+    await unlockAudio();
+    await playButtonSound();
+
+    try {
+      await controlChannel.publish('buzzer.press', { teamId, ts: Date.now() });
+    } catch (e) {}
+
+    try {
+      await fetch(`${API_URL}?action=buzzer_press`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ teamId })
+      });
+    } catch (e) {}
+
+    await loadState();
+  });
+
+  window.addEventListener('beforeunload', () => {
+    try {
+      fetch(`${API_URL}?action=buzzer_online`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ teamId, isOnline: false }),
+        keepalive: true
+      });
+    } catch (e) {}
+  });
+
+  await loadState();
+})();
+</script>
+</body>
+</html>

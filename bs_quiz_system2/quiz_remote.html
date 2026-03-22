@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>クイズ司会者アシストUI</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700;900&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --orange: #f78419;
+      --orange-dark: #ff5900;
+      --orange-mid: #FF9A2E;
+      --orange-light: #FFD080;
+      --orange-pale: #FFF3DC;
+      --text-dark: #2D1A00;
+      --text-mid: #6B3A00;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif;
+      background: var(--orange-pale);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    @keyframes stripe-flow {
+      from { background-position: 0 0; }
+      to   { background-position: 28px 28px; }
+    }
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(255,123,0,0.06) 0px, rgba(255,123,0,0.06) 2px,
+        transparent 2px, transparent 20px
+      );
+      z-index: 0;
+      pointer-events: none;
+      animation: stripe-flow 6s linear infinite;
+    }
+
+    #app {
+      position: relative; z-index: 1;
+      display: flex; flex-direction: column;
+      min-height: 100dvh;
+    }
+
+    /* === HEADER === */
+    .page-header {
+      flex-shrink: 0;
+      background: linear-gradient(95deg, var(--orange) 0%, var(--orange-dark) 100%);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 4px 0 rgba(0,0,0,0.15), 0 6px 16px rgba(200,80,0,0.25);
+      position: relative;
+    }
+    .page-header::after {
+      content: '';
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 4px;
+      background: repeating-linear-gradient(90deg, #fff 0px, #fff 12px, var(--orange-light) 12px, var(--orange-light) 24px);
+      opacity: 0.35;
+    }
+    .header-diamond {
+      width: 10px; height: 10px;
+      background: #fff;
+      transform: rotate(45deg);
+      opacity: 0.9;
+      flex-shrink: 0;
+    }
+    .header-title {
+      font-size: 15px;
+      font-weight: 900;
+      color: #fff;
+      letter-spacing: 0.15em;
+      /* text-shadow: 0 2px 0 rgba(0,0,0,0.2); */
+    }
+
+    .main {
+      flex: 1;
+      padding: 14px 14px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-width: 520px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    /* === CARDS === */
+    .card {
+      background: #fff;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 6px 0 rgba(180,100,0,0.12), 0 8px 24px rgba(0,0,0,0.08);
+      border: 2px solid var(--orange-light);
+    }
+    .card-tag {
+      background: linear-gradient(135deg, var(--orange-dark) 0%, var(--orange) 100%);
+      padding: 8px 16px;
+      font-size: 10px;
+      font-weight: 900;
+      color: rgba(255,255,255,0.9);
+      letter-spacing: 0.35em;
+      text-transform: uppercase;
+    }
+    .card-body { padding: 14px 16px; }
+
+    .question-text {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text-dark);
+      line-height: 1.75;
+      white-space: pre-line;
+    }
+    .question-text.empty { color: #C8A060; font-style: italic; }
+
+    .answer-text {
+      font-size: 28px;
+      font-weight: 900;
+      color: var(--orange-dark);
+      line-height: 1.4;
+      white-space: pre-line;
+    }
+
+    /* === SCORE GRID === */
+    .score-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .score-card {
+      border-radius: 14px;
+      padding: 10px 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      border: 3px solid transparent;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .score-card.winner {
+      border-color: #FF3030;
+      box-shadow: 0 0 14px rgba(255,48,48,0.35);
+    }
+    .score-label {
+      font-size: 10px;
+      font-weight: 900;
+      color: rgba(255,255,255,0.95);
+      letter-spacing: 0.04em;
+    }
+    .score-val {
+      font-size: 30px;
+      font-weight: 900;
+      color: #fff;
+      line-height: 1;
+      /* text-shadow: 0 2px 0 rgba(0,0,0,0.2); */
+    }
+    .score-unit { font-size: 10px; font-weight: 700; color: rgba(255,255,255,0.8); }
+
+    /* === ACTION BUTTONS === */
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      border: none;
+      border-radius: 14px;
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif;
+      font-weight: 900;
+      font-size: 18px;
+      cursor: pointer;
+      padding: 18px;
+      width: 100%;
+      transition: transform 0.08s, box-shadow 0.08s;
+      color: #fff;
+      letter-spacing: 0.06em;
+    }
+    .btn:active { transform: translateY(4px); }
+
+    .btn-correct {
+      background: linear-gradient(95deg, #34d399 0%, #059669 100%);
+      box-shadow: 0 5px 0 #047857, 0 8px 18px rgba(5,150,105,0.25);
+    }
+    .btn-correct:active { box-shadow: 0 1px 0 #047857; }
+
+    .btn-incorrect {
+      background: linear-gradient(95deg, #f87171 0%, #dc2626 100%);
+      box-shadow: 0 5px 0 #991b1b, 0 8px 18px rgba(220,38,38,0.25);
+    }
+    .btn-incorrect:active { box-shadow: 0 1px 0 #991b1b; }
+
+    .btn-show {
+      background: linear-gradient(95deg, var(--orange-mid) 0%, var(--orange-dark) 100%);
+      box-shadow: 0 5px 0 #7A3300, 0 8px 18px rgba(200,80,0,0.25);
+    }
+    .btn-show:active { box-shadow: 0 1px 0 #7A3300; }
+
+    .btn-hide {
+      background: linear-gradient(95deg, #64748b 0%, #334155 100%);
+      box-shadow: 0 5px 0 #1e293b, 0 8px 18px rgba(30,41,59,0.25);
+    }
+    .btn-hide:active { box-shadow: 0 1px 0 #1e293b; }
+
+    .message {
+      text-align: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: #A07040;
+      padding: 2px 0;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <div class="page-header">
+    <img src="./image/logo_tate.png" alt="パネルクイズ アタック25" style="height:36px; width:auto; object-fit:contain; display:block; flex-shrink:0;">
+    <div style="width:2px; height:30px; background:rgba(255,255,255,0.35); border-radius:1px; flex-shrink:0;"></div>
+    <div class="header-title">司会者アシスト</div>
+  </div>
+
+  <div class="main">
+
+    <!-- Question card -->
+    <div class="card">
+      <div class="card-tag">Q U E S T I O N</div>
+      <div class="card-body">
+        <p class="question-text" :class="!currentQuestion.question ? 'empty' : ''">
+          {{ currentQuestion.question || '問題を選択してください' }}
+        </p>
+      </div>
+    </div>
+
+    <!-- Answer card -->
+    <div class="card">
+      <div class="card-tag" style="background: linear-gradient(95deg, #92400e 0%, #D97706 100%);">
+        A N S W E R
+      </div>
+      <div class="card-body">
+        <p class="answer-text">{{ currentQuestion.answer || '—' }}</p>
+      </div>
+    </div>
+
+    <!-- Score grid -->
+    <div class="score-grid">
+      <div
+        v-for="team in teams"
+        :key="team.id"
+        class="score-card"
+        :style="{ background: team.color, boxShadow: `0 4px 0 ${team.dark}` }"
+        :class="state.buzzer?.winnerTeam === team.id ? 'winner' : ''"
+      >
+        <div class="score-label">{{ team.label }}</div>
+        <div class="score-val">{{ scores[team.id] }}</div>
+        <div class="score-unit">枚</div>
+      </div>
+    </div>
+
+    <!-- Action buttons -->
+    <div style="display: flex; flex-direction: column; gap: 10px;">
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <button @click="handleCorrect" class="btn btn-correct">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+            <polyline points="22 4 12 14.01 9 11.01"></polyline>
+          </svg>
+          正解
+        </button>
+        <button @click="handleIncorrect" class="btn btn-incorrect">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="15" y1="9" x2="9" y2="15"></line>
+            <line x1="9" y1="9" x2="15" y2="15"></line>
+          </svg>
+          不正解
+        </button>
+      </div>
+
+      <button @click="handleShowAnswer" class="btn btn-show">
+        <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+        答えを表示
+      </button>
+
+      <button @click="handleHideAnswer" class="btn btn-hide">
+        <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m15 18-.722-3.25"></path>
+          <path d="M2 8a10.645 10.645 0 0 0 20 0"></path>
+          <path d="m20 15-1.726-2.05"></path>
+          <path d="m4 15 1.726-2.05"></path>
+          <path d="m9 18 .722-3.25"></path>
+        </svg>
+        答えを非表示
+      </button>
+    </div>
+
+    <div v-if="message" class="message">{{ message }}</div>
+
+  </div>
+</div>
+
+<script>
+  const { createApp, ref, computed, reactive } = Vue;
+
+  createApp({
+    setup() {
+      const API_URL = 'https://idservice.jp/bs_birthday/26.03/bs_quiz_system/panel_api.php';
+
+      const state = ref({
+        panels: [],
+        selectedPanelId: null,
+        interactionStep: 0,
+        scores: { team01: 0, team02: 0, team03: 0, team04: 0 }
+      });
+      const message = ref('');
+      const scores = reactive({ team01: 0, team02: 0, team03: 0, team04: 0 });
+
+      const teams = [
+        { id: 'team01', label: 'Team01', color: '#F25C54', dark: '#C03030' },
+        { id: 'team02', label: 'Team02', color: '#29C5E3', dark: '#1A8FAA' },
+        { id: 'team03', label: 'Team03', color: '#76C855', dark: '#4A9030' },
+        { id: 'team04', label: 'Team04', color: '#F4D05B', dark: '#C4A020' },
+      ];
+
+      const currentQuestion = computed(() => {
+        if (!state.value.selectedPanelId) return {};
+        return state.value.panels.find(p => p.id === state.value.selectedPanelId) || {};
+      });
+
+      const loadState = async () => {
+        const res = await fetch(`${API_URL}?action=get_state`);
+        const json = await res.json();
+        if (json.ok) {
+          state.value = { ...state.value, ...json.data };
+          scores.team01 = Number(json.data.scores?.team01 ?? 0);
+          scores.team02 = Number(json.data.scores?.team02 ?? 0);
+          scores.team03 = Number(json.data.scores?.team03 ?? 0);
+          scores.team04 = Number(json.data.scores?.team04 ?? 0);
+        }
+      };
+
+      const postJudgeTelop = async (text, type) => {
+        const res = await fetch(`${API_URL}?action=set_judge_telop`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, type })
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error('judge telop failed');
+      };
+
+      const clearJudgeTelop = async () => {
+        const res = await fetch(`${API_URL}?action=clear_judge_telop`);
+        const json = await res.json();
+        if (!json.ok) throw new Error('clear judge failed');
+      };
+
+      const postAnswerTelop = async (text) => {
+        const res = await fetch(`${API_URL}?action=set_answer_telop`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text })
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error('answer telop failed');
+      };
+
+      const clearAnswerTelop = async () => {
+        const res = await fetch(`${API_URL}?action=clear_answer_telop`);
+        const json = await res.json();
+        if (!json.ok) throw new Error('clear answer failed');
+      };
+
+      const handleCorrect = async () => {
+        try { await postJudgeTelop('正解', 'correct'); message.value = '正解テロップを表示しました'; }
+        catch (e) { message.value = '正解テロップ表示に失敗しました'; }
+      };
+
+      const handleIncorrect = async () => {
+        try { await postJudgeTelop('不正解', 'incorrect'); message.value = '不正解テロップを表示しました'; }
+        catch (e) { message.value = '不正解テロップ表示に失敗しました'; }
+      };
+
+      const handleShowAnswer = async () => {
+        try {
+          const answer = currentQuestion.value.answer || '答えがありません';
+          await postAnswerTelop(answer);
+          message.value = '答えテロップを表示しました';
+        } catch (e) { message.value = '答えテロップ表示に失敗しました'; }
+      };
+
+      const handleHideAnswer = async () => {
+        try { await clearAnswerTelop(); message.value = '答えテロップを非表示にしました'; }
+        catch (e) { message.value = '答えテロップの非表示に失敗しました'; }
+      };
+
+      loadState();
+
+      const ably = new Ably.Realtime({ key: 'dhHdPw.bVBfWg:yuIQBACOq-h5tDkPi1DAVbbmrDCJlFmsY8vsG8kBvKs' });
+      const channel = ably.channels.get('quiz-monitor');
+      channel.subscribe('panel.updated', async () => { await loadState(); });
+
+      return { state, currentQuestion, teams, scores, message,
+        handleCorrect, handleIncorrect, handleShowAnswer, handleHideAnswer };
+    }
+  }).mount('#app');
+</script>
+</body>
+</html>

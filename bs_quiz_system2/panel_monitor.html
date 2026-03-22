@@ -1,0 +1,1623 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QUIZ ATTACK CHANCE</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700;900&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --orange: #FF7B00;
+      --orange-dark: #CC5500;
+      --orange-mid: #FF9A2E;
+      --orange-light: #FFD080;
+      --orange-pale: #FFF3DC;
+      --cream: #FFFAF0;
+      --warm-white: #FFFFFF;
+      --text-dark: #2D1A00;
+      --text-mid: #6B3A00;
+      --stripe-bg: #FFF8EE;
+
+      /* パネルサイズ: 画面高さ基準（header 82px + padding 40px + 余白 = 140px引く）
+         横幅が狭い場合は 52vw で頭打ち */
+      --panel-size: min(calc(100vh - 140px), 52vw);
+      /* フレームpadding (10px×2) + 内枠padding (5px×2) = 30px を差し引いて5分割 */
+      --cell-size: calc((var(--panel-size) - 30px) / 5);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif;
+      background: var(--orange-pale);
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* === BACKGROUND === */
+    @keyframes stripe-flow {
+      from { background-position: 0 0; }
+      to   { background-position: 28px 28px; }
+    }
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        repeating-linear-gradient(
+          -45deg,
+          rgba(255,123,0,0.06) 0px,
+          rgba(255,123,0,0.06) 2px,
+          transparent 2px,
+          transparent 20px
+        );
+      z-index: 0;
+      pointer-events: none;
+      animation: stripe-flow 6s linear infinite;
+    }
+
+    #app {
+      position: relative;
+      z-index: 1;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* === LOADING / START SCREENS === */
+    .splash-screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: url(./image/bg.jpg) center/cover no-repeat;
+      z-index: 200;
+    }
+
+    .splash-loading {
+      font-size: 15px;
+      font-weight: 700;
+      color: rgba(255,255,255,0.9);
+      letter-spacing: 0.4em;
+      text-shadow: 0 2px 8px rgba(0,0,0,0.4);
+      animation: blink 1.4s ease-in-out infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.2; }
+    }
+
+    /* === START BUTTON === */
+    .start-btn {
+      position: relative;
+      padding: 30px 96px;
+      background: linear-gradient(175deg, #ffffff 0%, #FFF8EC 50%, #FFE9A0 100%);
+      color: #B84000;
+      font-size: 32px;
+      font-weight: 900;
+      letter-spacing: 0.28em;
+      border: none;
+      border-radius: 120px;
+      cursor: pointer;
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif;
+      box-shadow:
+        0 0 0 5px rgba(255,255,255,0.75),
+        0 0 0 11px rgba(255,255,255,0.22),
+        0 16px 0 rgba(0,0,0,0.22),
+        0 22px 55px rgba(0,0,0,0.32);
+      transition: transform 0.08s, box-shadow 0.08s;
+      animation: btn-pulse 2.4s ease-in-out infinite;
+      text-shadow: 0 2px 0 rgba(255,180,60,0.4);
+    }
+
+    /* ハイライト筋 */
+    .start-btn::before {
+      content: '';
+      position: absolute;
+      top: 10px; left: 18px; right: 18px;
+      height: 36%;
+      border-radius: 100px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.7) 0%, transparent 100%);
+      pointer-events: none;
+    }
+
+    @keyframes btn-pulse {
+      0%, 100% {
+        box-shadow:
+          0 0 0 5px rgba(255,255,255,0.75),
+          0 0 0 11px rgba(255,255,255,0.22),
+          0 16px 0 rgba(0,0,0,0.22),
+          0 22px 55px rgba(0,0,0,0.32);
+      }
+      50% {
+        box-shadow:
+          0 0 0 8px rgba(255,255,255,0.65),
+          0 0 0 24px rgba(255,255,255,0.18),
+          0 0 70px rgba(255,240,160,0.55),
+          0 16px 0 rgba(0,0,0,0.22),
+          0 28px 70px rgba(0,0,0,0.38);
+      }
+    }
+
+    .start-btn:hover {
+      transform: translateY(-4px) scale(1.02);
+      animation: none;
+      box-shadow:
+        0 0 0 8px rgba(255,255,255,0.65),
+        0 0 0 20px rgba(255,255,255,0.18),
+        0 0 60px rgba(255,240,160,0.5),
+        0 20px 0 rgba(0,0,0,0.22),
+        0 28px 65px rgba(0,0,0,0.38);
+    }
+
+    .start-btn:active {
+      transform: translateY(14px) scale(0.98);
+      animation: none;
+      box-shadow:
+        0 0 0 5px rgba(255,255,255,0.7),
+        0 2px 0 rgba(0,0,0,0.2),
+        0 8px 24px rgba(0,0,0,0.2);
+    }
+
+    /* === MV VIDEO OVERLAY === */
+    .mv-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 500;
+      background: #000;
+      opacity: 0;
+      transition: opacity 0.8s ease;
+      pointer-events: none;
+    }
+    .mv-overlay.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .mv-overlay video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* === HEADER === */
+    .tv-header {
+      flex-shrink: 0;
+      height: 88px;
+      display: flex;
+      align-items: center;
+      padding: 0 32px;
+      gap: 24px;
+      position: relative;
+      background: linear-gradient(15deg, var(--orange) 0%, var(--orange-dark) 100%);
+      background: var(--orange) 0%;
+
+      box-shadow: 0 4px 0 rgba(0,0,0,0.15), 0 6px 16px rgba(200,80,0,0.25);
+    }
+
+    /* Stripe accent at bottom */
+    .tv-header::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 0; right: 0;
+      height: 5px;
+      background: repeating-linear-gradient(
+        90deg,
+        #fff 0px, #fff 12px,
+        var(--orange-light) 12px, var(--orange-light) 24px
+      );
+      opacity: 0.35;
+    }
+
+    .show-logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .logo-diamond {
+      width: 12px;
+      height: 12px;
+      background: #fff;
+      transform: rotate(45deg);
+      flex-shrink: 0;
+      opacity: 0.9;
+    }
+
+    .logo-text {
+      font-size: 24px;
+      font-weight: 900;
+      color: #fff;
+      letter-spacing: 0.12em;
+      text-shadow: 0 3px 0 rgba(0,0,0,0.2);
+      white-space: nowrap;
+    }
+
+    .score-board {
+      flex: 1;
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      align-items: center;
+    }
+
+    .score-card {
+      display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    background: var(--team-color, #fff);
+    border-radius: 10px;
+    padding: 8px 20px 8px 14px;
+    position: relative;
+    overflow: hidden;
+    border: 3px solid rgba(0, 0, 0, 0.12);
+    border-bottom: 5px solid rgba(0, 0, 0, 0.25);
+    }
+
+    .score-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; bottom: 0;
+      width: 4px;
+      background: rgba(255,255,255,0.45);
+      border-radius: 12px 0 0 12px;
+    }
+
+    .score-dot {
+      display: none;
+    }
+
+    .score-label {
+      font-size: 16px;
+      font-weight: 900;
+      color: rgba(255,255,255,0.95);
+      letter-spacing: 0.05em;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.25);
+      white-space: nowrap;
+    }
+
+    .score-val {
+      font-size: 44px;
+      font-weight: 900;
+      color: #fff;
+      line-height: 1;
+      text-shadow: 0 3px 0 rgba(0,0,0,0.2);
+    }
+
+    .score-unit {
+      font-size: 13px;
+      font-weight: 700;
+      color: rgba(255,255,255,0.8);
+      align-self: flex-end;
+      padding-bottom: 5px;
+    }
+
+    /* === MAIN AREA === */
+    .tv-main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 36px;
+      padding: 16px 32px;
+      min-height: 0;
+    }
+
+    /* === PANEL GRID === */
+    .panel-section {
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* Outer GOLD glitter frame — static */
+    .panel-frame {
+      position: relative;
+      padding: 16px;
+      background: linear-gradient(
+        135deg,
+        #FFFBE0 0%,
+        #FFD700 10%,
+        #C8960C 22%,
+        #FFE555 35%,
+        #FFD700 48%,
+        #A0750A 60%,
+        #FFD700 72%,
+        #FFF3B0 84%,
+        #E8B000 94%,
+        #FFFBE0 100%
+      );
+      border-radius: 10px;
+      box-shadow:
+        0 0 0 2px rgba(255,248,180,0.9),
+        0 0 0 5px rgba(140,100,0,0.35),
+        0 10px 0 rgba(0,0,0,0.22),
+        0 14px 36px rgba(160,110,0,0.45),
+        0 0 50px rgba(255,215,0,0.3),
+        inset 0 3px 0 rgba(255,255,255,0.75),
+        inset 0 -2px 0 rgba(0,0,0,0.08);
+    }
+
+    /* Static diagonal sheen */
+    .panel-frame::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 10px;
+      background: linear-gradient(
+        120deg,
+        transparent 25%,
+        rgba(255,255,255,0.3) 45%,
+        rgba(255,255,255,0.5) 50%,
+        rgba(255,255,255,0.3) 55%,
+        transparent 75%
+      );
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .panel-frame::after { content: none; }
+
+    /* Sparkle decorations — static */
+    .sparkle {
+      position: absolute;
+      z-index: 20;
+      color: #FFFBE0;
+      line-height: 1;
+      opacity: 0.9;
+      text-shadow:
+        0 0 6px #FFD700,
+        0 0 14px rgba(255,215,0,0.8),
+        0 0 28px rgba(255,200,0,0.5);
+      pointer-events: none;
+      font-style: normal;
+    }
+    .sparkle.sp-tl { font-size: 22px; top: -13px; left: -13px; }
+    .sparkle.sp-tc { font-size: 26px; top: -16px; left: 50%; margin-left:-13px; }
+    .sparkle.sp-tr { font-size: 20px; top: -12px; right: -12px; }
+    .sparkle.sp-mr { font-size: 24px; top: 50%;   right:-15px; margin-top:-12px; }
+    .sparkle.sp-br { font-size: 22px; bottom:-13px; right:-13px; }
+    .sparkle.sp-bc { font-size: 26px; bottom:-16px; left:50%; margin-left:-13px; }
+    .sparkle.sp-bl { font-size: 18px; bottom:-11px; left:-11px; }
+    .sparkle.sp-ml { font-size: 24px; top: 50%;   left:-15px; margin-top:-12px; }
+    .sparkle.sp-t1  { font-size: 14px; top:-9px;  left:25%; opacity: 0.7; }
+    .sparkle.sp-t2  { font-size: 14px; top:-9px;  right:25%; opacity: 0.7; }
+    .sparkle.sp-b1  { font-size: 14px; bottom:-9px; left:25%; opacity: 0.7; }
+    .sparkle.sp-b2  { font-size: 14px; bottom:-9px; right:25%; opacity: 0.7; }
+
+    .panel-frame-inner {
+      background: #fff;
+      padding: 4px;
+      border-radius: 4px;
+      box-shadow: inset 0 2px 6px rgba(0,0,0,0.12);
+    }
+
+    .panel-grid {
+      display: grid;
+      grid-template-columns: repeat(5, var(--cell-size));
+      grid-template-rows: repeat(5, var(--cell-size));
+      gap: 3px;
+    }
+
+    .panel-cell {
+      width: var(--cell-size);
+      height: var(--cell-size);
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      background: #E8E0D0;
+      transition: background-color 0.3s;
+      box-shadow: inset 0 -3px 0 rgba(0,0,0,0.12), inset 0 2px 0 rgba(255,255,255,0.5);
+    }
+
+    .panel-num {
+      font-size: calc(var(--cell-size) * 0.32);
+      font-weight: 900;
+      color: rgba(80,50,20,0.6);
+      z-index: 1;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    /* When colored, num becomes white */
+    .panel-cell.is-colored .panel-num {
+      color: rgba(255,255,255,0.95);
+      text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+
+    .panel-selected-ring {
+      position: absolute;
+      inset: 0;
+      border: 5px solid #FF3030;
+      border-radius: 4px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    /* Placeable glow */
+    .placeable-glow {
+      outline: 3px solid var(--orange);
+      outline-offset: -2px;
+      animation: glow-pulse 1.5s infinite;
+    }
+    @keyframes glow-pulse {
+      0%   { outline-color: var(--orange); }
+      50%  { outline-color: var(--orange-light); }
+      100% { outline-color: var(--orange); }
+    }
+
+    /* Flip animation */
+    .flipping { animation: flip-anim 0.6s ease-in-out; }
+    @keyframes flip-anim {
+      0%   { transform: rotateY(0deg); }
+      50%  { transform: rotateY(90deg); filter: brightness(1.3); }
+      100% { transform: rotateY(0deg); }
+    }
+
+    /* === INFO PANEL (right) === */
+    .info-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+      max-width: none;
+    }
+
+    /* Question box */
+    .question-box {
+      background: #fff;
+      border-radius: 16px;
+      box-shadow:
+        0 6px 0 rgba(180,100,0,0.18),
+        0 10px 28px rgba(0,0,0,0.1);
+      position: relative;
+      min-height: 230px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      overflow: hidden;
+      border: 3px solid var(--orange-light);
+      margin-bottom: 50px;
+
+
+
+    }
+
+    /* Colored header band */
+    .question-box::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 52px;
+      background: linear-gradient(135deg, var(--orange-dark) 0%, var(--orange) 40%, var(--orange-mid) 100%);
+      background: var(--orange) 0%;
+
+
+      border-radius: 13px 13px 0 0;
+    }
+
+    /* Bottom content area padding */
+    .question-box-body {
+      padding: 20px 28px 22px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      margin-top: 52px;
+    }
+
+    /* QUESTION label — inside header */
+    .question-tag {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .question-tag-deco {
+      width: 32px;
+      height: 2px;
+      background: rgba(255,255,255,0.5);
+      border-radius: 1px;
+    }
+
+    .question-tag-text {
+      font-size: 24px;
+      font-weight: 600;
+      color: #fff;
+      letter-spacing: 0.45em;
+      /* text-shadow: 0 2px 4px rgba(0,0,0,0.2); */
+      padding-left: 0.45em;
+    }
+
+    .question-title-display {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 10px 0;
+    }
+
+    .question-title-deco {
+      width: 40px;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, var(--orange));
+      border-radius: 2px;
+    }
+    .question-title-deco.right {
+      background: linear-gradient(90deg, var(--orange), transparent);
+    }
+
+    .question-title-text {
+      font-size: 76px;
+      font-weight: 900;
+      color: var(--orange);
+      letter-spacing: 0.6em;
+      text-shadow: 0 4px 0 rgba(200,80,0,0.15);
+      padding-left: 0.6em;
+    }
+
+    .question-body {
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--text-dark);
+      line-height: 1.75;
+      white-space: pre-line;
+    }
+
+    .timer-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 16px;
+      padding: 10px 16px;
+      background: #FFF8EE;
+      border-radius: 10px;
+      border: 2px solid var(--orange-light);
+    }
+
+    .timer-label {
+      font-size: 12px;
+      font-weight: 900;
+      color: var(--text-mid);
+      letter-spacing: 0.15em;
+    }
+
+    .timer-bar-bg {
+      flex: 1;
+      height: 8px;
+      background: #EEE5D5;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .timer-num {
+      font-size: 52px;
+      font-weight: 900;
+      color: var(--orange-dark);
+      line-height: 1;
+      min-width: 68px;
+      text-align: right;
+      text-shadow: 0 3px 0 rgba(0,0,0,0.08);
+    }
+
+    /* === BUZZER SECTION === */
+    .buzzer-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .section-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 20px;
+      font-weight: 600;
+      color: #fff;
+      letter-spacing: 0.3em;
+      background: var(--orange);
+      padding: 5px 24px 5px 24px;
+      border-radius: 20px;
+      box-shadow: 0 3px 0 rgba(0,0,0,0.12);
+      align-self: flex-start;
+    }
+
+    .buzzer-teams {
+      display: flex;
+      gap: 10px;
+    }
+
+    /* Card outer wrapper */
+    .buzzer-card {
+      flex: 1;
+      background: #fff;
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow:
+        0 5px 0 rgba(0,0,0,0.12),
+        0 8px 16px rgba(0,0,0,0.08);
+      border: 2px solid #EEE5D5;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .buzzer-card.is-winner {
+      border-color: var(--orange);
+      box-shadow: 0 5px 0 rgba(200,80,0,0.2), 0 8px 20px rgba(200,80,0,0.15);
+    }
+
+    /* Colored name header */
+    .buzzer-card-bar {
+      padding: 10px 14px 8px;
+      background: var(--team-color, #ccc);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .buzzer-card-name {
+      font-size: 22px;
+      font-weight: 900;
+      color: #fff;
+      letter-spacing: 0.05em;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    }
+
+    /* Status area below */
+    .buzzer-card-body {
+      padding: 10px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .buzzer-card-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #666;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .dot-online  { background: #22c55e; box-shadow: 0 0 5px #22c55e; }
+    .dot-offline { background: #DDD; }
+    .dot-pushed  { background: #ff3838; box-shadow: 0 0 8px #ff3838; }
+
+    .buzzer-status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      background: #fff;
+      border-radius: 14px;
+      border: 2px solid #EEE5D5;
+      box-shadow: 0 4px 0 rgba(0,0,0,0.08), 0 6px 14px rgba(0,0,0,0.06);
+    }
+
+    .buzzer-status-text {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text-mid);
+      letter-spacing: 0.05em;
+    }
+
+    .buzzer-winner-text {
+      font-size: 22px;
+      font-weight: 900;
+      color: var(--orange-dark);
+      letter-spacing: 0.08em;
+    }
+
+    /* === ANSWER TELOP === */
+    .answer-telop-overlay {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 108px;
+      z-index: 40;
+      white-space: nowrap;
+      max-width: 90vw;
+    }
+
+    /* === JUDGE TELOP === */
+    .judge-telop-overlay {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 20px;
+      z-index: 50;
+      white-space: nowrap;
+      max-width: 90vw;
+    }
+
+    /* === ORIGINAL TELOP ANIMATIONS (UNCHANGED) === */
+    #main-stage {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      perspective: 1200px;
+      pointer-events: none;
+      z-index: 70;
+    }
+    .sign-mover {
+      position: absolute;
+      display: none;
+      z-index: 10;
+    }
+    .sign-body {
+      position: relative;
+      border-radius: 24px;
+      padding: 3vw 8vw;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      white-space: nowrap;
+    }
+    .sign-text {
+      color: #ffffff;
+      font-weight: 900;
+      line-height: 1;
+      white-space: nowrap;
+      position: relative;
+      z-index: 2;
+    }
+    .type-correct .sign-body {
+      background: linear-gradient(180deg, #ff4e50 0%, #f9d423 100%);
+      border: 8px solid #ffd700;
+      box-shadow: inset 0 0 20px rgba(0,0,0,0.4), 0 15px 0 #b8860b, 0 30px 25px rgba(0,0,0,0.5);
+    }
+    .type-correct .sign-text {
+      font-size: clamp(5rem, 12vw, 10rem);
+      text-shadow: -3px -3px 0 #cc0000, 3px -3px 0 #cc0000, -3px 3px 0 #cc0000, 3px 3px 0 #cc0000, 0 8px 0 #8b0000;
+    }
+    .type-incorrect .sign-body {
+      background: linear-gradient(180deg, #00c6ff 0%, #0072ff 100%);
+      border: 8px solid #a0a0a0;
+      box-shadow: inset 0 0 20px rgba(0,0,0,0.6), 0 15px 0 #003b80, 0 30px 25px rgba(0,0,0,0.5);
+    }
+    .type-incorrect .sign-text {
+      font-size: clamp(4.5rem, 11vw, 9rem);
+      text-shadow: -3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000, 3px 3px 0 #000, 0 8px 0 #001f4d;
+    }
+    .type-answer .sign-body {
+      background: linear-gradient(180deg, #ffd54f 0%, #ff9800 100%);
+      border: 8px solid #fff3c4;
+      box-shadow: inset 0 0 20px rgba(0,0,0,0.35), 0 15px 0 #b26a00, 0 30px 25px rgba(0,0,0,0.45);
+    }
+    .type-answer .sign-text {
+      font-size: clamp(2rem, 5vw, 4.5rem);
+      text-shadow: -2px -2px 0 #6b3f00, 2px -2px 0 #6b3f00, -2px 2px 0 #6b3f00, 2px 2px 0 #6b3f00, 0 6px 0 #6b3f00;
+    }
+    #flash-bg {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: white; opacity: 0; z-index: 5; pointer-events: none;
+    }
+    #sunburst {
+      position: absolute;
+      top: 50%; left: 50%; width: 250vmax; height: 250vmax;
+      background: repeating-conic-gradient(from 0deg, rgba(255, 215, 0, 0.4) 0deg 15deg, transparent 15deg 30deg);
+      transform: translate(-50%, -50%) scale(0); z-index: 1; pointer-events: none;
+    }
+    .shockwave {
+      position: absolute;
+      top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+      width: 500px; height: 500px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(255,215,0,0.8) 0%, rgba(255,78,80,0) 70%);
+      opacity: 0; z-index: 1; pointer-events: none;
+    }
+    @keyframes cutInCorrect {
+      0% { transform: scale(0); opacity: 0; animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+      10% { transform: scale(1); opacity: 1; }
+      85% { transform: scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.36, 0, 0.66, -0.56); }
+      100% { transform: scale(0); opacity: 0; }
+    }
+    @keyframes cutInIncorrect {
+      0% { transform: translate(150vw, -100vh) rotate(20deg); opacity: 0; }
+      8% { transform: translate(-3vw, 2vh) rotate(-5deg); opacity: 1; }
+      14% { transform: translate(0, 0) rotate(0deg); }
+      85% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+      100% { transform: translate(-150vw, 100vh) rotate(-20deg); opacity: 0; }
+    }
+    @keyframes waveExpand {
+      0% { transform: translate(-50%, -50%) scale(0); opacity: 1; }
+      15% { transform: translate(-50%, -50%) scale(2.5); opacity: 0; }
+      100% { transform: translate(-50%, -50%) scale(2.5); opacity: 0; }
+    }
+  </style>
+</head>
+<body class="text-white">
+
+<div id="app">
+
+  <!-- ===== MV VIDEO OVERLAY ===== -->
+  <div class="mv-overlay" :class="{ visible: showVideo }">
+    <video ref="mvVideo" src="./mv.mp4" playsinline @ended="onVideoEnded"></video>
+  </div>
+
+  <!-- ===== LOADING SCREEN ===== -->
+  <div v-if="!assetsReady" class="splash-screen">
+    <div class="splash-loading">L O A D I N G ...</div>
+    <audio ref="questionAudio" preload="auto" playsinline :src="questionAudioSrc"></audio>
+    <audio ref="gongAudio"     preload="auto" playsinline :src="gongAudioSrc"></audio>
+    <audio ref="seikaiAudio"   preload="auto" playsinline :src="seikaiAudioSrc"></audio>
+    <audio ref="fuseikaiAudio" preload="auto" playsinline :src="fuseikaiAudioSrc"></audio>
+    <audio ref="buttonAudio"   preload="auto" playsinline :src="buttonAudioSrc"></audio>
+  </div>
+
+  <!-- ===== START SCREEN ===== -->
+  <div v-else-if="!appStarted" class="splash-screen">
+    <button class="start-btn" @click="startApp">画面を起動</button>
+    <audio ref="questionAudio" preload="auto" playsinline :src="questionAudioSrc"></audio>
+    <audio ref="gongAudio"     preload="auto" playsinline :src="gongAudioSrc"></audio>
+    <audio ref="seikaiAudio"   preload="auto" playsinline :src="seikaiAudioSrc"></audio>
+    <audio ref="fuseikaiAudio" preload="auto" playsinline :src="fuseikaiAudioSrc"></audio>
+    <audio ref="buttonAudio"   preload="auto" playsinline :src="buttonAudioSrc"></audio>
+  </div>
+
+  <!-- ===== MAIN SCREEN ===== -->
+  <template v-else>
+
+    <!-- Telop animation overlay (UNCHANGED) -->
+    <div id="main-stage">
+      <div id="flash-bg" ref="flashBg"></div>
+      <div id="sunburst" ref="sunburst"></div>
+      <div id="shockwave" class="shockwave" ref="shockwave"></div>
+      <div id="sign-container" class="sign-mover" ref="signContainer">
+        <div id="sign-body" class="sign-body">
+          <span id="sign-text" class="sign-text">{{ animatedTelopText }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== HEADER ===== -->
+    <header class="tv-header">
+      <div class="show-logo">
+        <img src="./image/logo_yoko.png" alt="パネルクイズ アタック25" style="height:52px; width:auto; object-fit:contain; display:block;">
+      </div>
+
+      <div class="score-board">
+        <div
+          v-for="team in teams"
+          :key="team.id"
+          class="score-card"
+          :style="{ '--team-color': team.color }"
+        >
+          <div class="score-label">{{ team.label }}</div>
+          <div style="width:1px;height:32px;background:rgba(255,255,255,0.3);flex-shrink:0;"></div>
+          <div style="display:flex;align-items:baseline;gap:4px;">
+            <div class="score-val">{{ state.scores?.[team.id] ?? 0 }}</div>
+            <div class="score-unit">枚</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ===== MAIN CONTENT ===== -->
+    <main class="tv-main">
+
+      <!-- PANEL GRID -->
+      <div class="panel-section">
+        <div class="panel-frame">
+          <!-- sparkle decorations -->
+          <span class="sparkle sp-tl">✦</span>
+          <span class="sparkle sp-tc">★</span>
+          <span class="sparkle sp-tr">✦</span>
+          <span class="sparkle sp-t1">✦</span>
+          <span class="sparkle sp-t2">✦</span>
+          <span class="sparkle sp-mr">★</span>
+          <span class="sparkle sp-br">✦</span>
+          <span class="sparkle sp-bc">★</span>
+          <span class="sparkle sp-bl">✦</span>
+          <span class="sparkle sp-b1">✦</span>
+          <span class="sparkle sp-b2">✦</span>
+          <span class="sparkle sp-ml">★</span>
+          <div class="panel-frame-inner">
+            <div class="panel-grid">
+              <div
+                v-for="panel in state.panels"
+                :key="panel.id"
+                :class="[
+                  'panel-cell',
+                  panel.color ? teamSettings[panel.color].colorClass : '',
+                  panel.color ? 'is-colored' : '',
+                  panel.isFlipping ? 'flipping' : '',
+                  (!panel.color && state.showPlaceableCandidates && isPlaceable(panel.id)) ? 'placeable-glow' : ''
+                ]"
+              >
+                <span class="panel-num">{{ panel.displayId }}</span>
+                <div v-if="state.selectedPanelId === panel.id" class="panel-selected-ring"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- INFO PANEL -->
+      <div class="info-panel">
+
+        <!-- Question display -->
+        <div class="question-box">
+          <!-- Header band -->
+          <div class="question-tag">
+            <div class="question-tag-deco"></div>
+            <div class="question-tag-text">問 題</div>
+            <div class="question-tag-deco"></div>
+          </div>
+          <!-- Body -->
+          <div class="question-box-body">
+            <template v-if="monitorQuestion">
+              <div v-if="showQuestionTitle" class="question-title-display">
+                <div class="question-title-deco"></div>
+                <div class="question-title-text">問題</div>
+                <div class="question-title-deco right"></div>
+              </div>
+              <div v-else>
+                <div class="question-body">{{ animatedQuestion }}</div>
+                <div class="timer-row">
+                  <div class="timer-label">残り時間</div>
+                  <div class="timer-bar-bg"></div>
+                  <div class="timer-num">{{ countdown }}</div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Buzzer teams status -->
+        <div class="buzzer-section">
+          <div class="section-label">早押し状態</div>
+          <div class="buzzer-teams">
+            <div
+              v-for="team in teams"
+              :key="team.id + '-bz'"
+              class="buzzer-card"
+              :class="{ 'is-winner': state.buzzer?.winnerTeam === team.id }"
+            >
+              <!-- Colored header -->
+              <div class="buzzer-card-bar" :style="{ '--team-color': team.color, background: team.color }">
+                <div class="buzzer-card-name">{{ team.label }}</div>
+              </div>
+              <!-- Status rows -->
+              <div class="buzzer-card-body">
+                <div class="buzzer-card-row">
+                  <div class="dot" :class="state.buzzer?.teams?.[team.id]?.isOnline ? 'dot-online' : 'dot-offline'"></div>
+                  <span>{{ state.buzzer?.teams?.[team.id]?.isOnline ? '接続中' : '未接続' }}</span>
+                </div>
+                <div class="buzzer-card-row">
+                  <div class="dot" :class="state.buzzer?.teams?.[team.id]?.isOn ? 'dot-pushed' : 'dot-offline'"></div>
+                  <span>{{ state.buzzer?.teams?.[team.id]?.isOn ? '押した！' : '待機中' }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="buzzer-status-bar">
+            <span class="buzzer-status-text">
+              {{ state.buzzer?.isLocked ? '🔒　受付ロック中' : '✅　早押し受付中' }}
+            </span>
+            <span v-if="state.buzzer?.winnerTeam" class="buzzer-winner-text">
+              {{ state.buzzer.winnerTeam }}
+            </span>
+          </div>
+        </div>
+
+      </div>
+    </main>
+
+    <!-- Answer telop -->
+    <div
+      v-if="state.answerTelop"
+      class="answer-telop-overlay fixed left-1/2 -translate-x-1/2 bottom-28 z-40 w-[92vw] max-w-5xl px-8 py-5 text-center text-5xl font-black border-4 border-white shadow-2xl rounded-2xl"
+      style="background: linear-gradient(160deg, #FF8C00, #FFB347); color: #fff; text-shadow: 0 3px 0 rgba(0,0,0,0.2);"
+    >
+      {{ state.answerTelop }}
+    </div>
+
+    <!-- Judge telop -->
+    <div
+      v-if="state.judgeTelop"
+      class="judge-telop-overlay fixed left-1/2 -translate-x-1/2 bottom-6 z-50 w-[92vw] max-w-5xl px-8 py-5 text-center text-5xl font-black border-4 border-white shadow-2xl rounded-2xl"
+      :style="state.judgeTelopType === 'correct'
+        ? 'background: linear-gradient(160deg,#22c55e,#4ade80); color:#fff; text-shadow:0 3px 0 rgba(0,0,0,0.2);'
+        : state.judgeTelopType === 'incorrect'
+        ? 'background: linear-gradient(160deg,#ef4444,#f87171); color:#fff; text-shadow:0 3px 0 rgba(0,0,0,0.2);'
+        : 'background:#fff; color:#333;'"
+    >
+      {{ state.judgeTelop }}
+    </div>
+
+  </template>
+</div>
+
+<script>
+const { createApp, ref, computed, watch, nextTick } = Vue;
+
+createApp({
+  setup() {
+    const GRID_SIZE = 5;
+    const API_URL = 'https://idservice.jp/bs_birthday/26.03/bs_quiz_system/panel_api.php';
+
+    const teamSettings = {
+      red: { name: 'RED TEAM', label: 'Team01', colorClass: 'bg-[#F25C54]' },
+      blue: { name: 'BLUE TEAM', label: 'Team02', colorClass: 'bg-[#29C5E3]' },
+      green: { name: 'GREEN TEAM', label: 'Team03', colorClass: 'bg-[#76C855]' },
+      yellow: { name: 'YELLOW TEAM', label: 'Team04', colorClass: 'bg-[#F4D05B]' },
+    };
+
+    const teams = [
+      { id: 'team01', label: 'Team01', color: '#F25C54' },
+      { id: 'team02', label: 'Team02', color: '#29C5E3' },
+      { id: 'team03', label: 'Team03', color: '#76C855' },
+      { id: 'team04', label: 'Team04', color: '#F4D05B' },
+    ];
+
+    const state = ref({
+      panels: [],
+      showPlaceableCandidates: false,
+      selectedPanelId: null,
+      interactionStep: 0,
+      version: 0,
+      updatedAt: ''
+    });
+
+    const previousColors = ref({});
+    const animatedQuestion = ref('');
+    const animatedTelopText = ref('');
+    const showQuestionTitle = ref(false);
+    const questionAudio = ref(null);
+    const gongAudio = ref(null);
+    const seikaiAudio = ref(null);
+    const fuseikaiAudio = ref(null);
+    const buttonAudio = ref(null);
+    const signContainer = ref(null);
+    const flashBg = ref(null);
+    const sunburst = ref(null);
+    const shockwave = ref(null);
+    const countdown = ref('20');
+    const assetsReady = ref(false);
+    const appStarted = ref(false);
+    const cacheBust = String(Date.now());
+    const questionAudioSrc = `./quiz_syutudai.mp3?v=${cacheBust}`;
+    const gongAudioSrc = `./gong.mp3?v=${cacheBust}`;
+    const seikaiAudioSrc = `./seikai.mp3?v=${cacheBust}`;
+    const fuseikaiAudioSrc = `./fuseikai.mp3?v=${cacheBust}`;
+    const buttonAudioSrc = `./button.mp3?v=${cacheBust}`;
+    let typingTimer = null;
+    let revealTimer = null;
+    let countdownTimer = null;
+
+    const monitorQuestion = computed(() => {
+      if (state.value.interactionStep !== 2 || !state.value.selectedPanelId) return null;
+      return state.value.panels.find(p => p.id === state.value.selectedPanelId) || null;
+    });
+
+    const judgeTelopClass = computed(() => {
+      if (state.value.judgeTelopType === 'correct') return 'text-white';
+      if (state.value.judgeTelopType === 'incorrect') return 'text-white';
+      return 'bg-white text-black';
+    });
+
+    const playGongSound = async () => {
+      try {
+        if (gongAudio.value) {
+          gongAudio.value.pause();
+          gongAudio.value.currentTime = 0;
+          gongAudio.value.muted = false;
+          gongAudio.value.volume = 1;
+          const result = gongAudio.value.play();
+          if (result && typeof result.then === 'function') {
+            await result;
+          }
+          return true;
+        }
+      } catch (e) {
+        console.log('gong audio element play failed', e);
+      }
+
+      try {
+        const audio = new Audio('./gong.mp3');
+        audio.preload = 'auto';
+        audio.muted = false;
+        audio.volume = 1;
+        const result = audio.play();
+        if (result && typeof result.then === 'function') {
+          await result;
+        }
+        return true;
+      } catch (e) {
+        console.log('gong audio object play failed', e);
+      }
+
+      return false;
+    };
+
+    const playJudgeSound = async (type) => {
+      const target = type === 'correct' ? seikaiAudio.value : type === 'incorrect' ? fuseikaiAudio.value : null;
+      const fallbackSrc = type === 'correct' ? './seikai.mp3' : type === 'incorrect' ? './fuseikai.mp3' : '';
+
+      try {
+        if (target) {
+          target.pause();
+          target.currentTime = 0;
+          target.muted = false;
+          target.volume = 1;
+          target.load();
+          const result = target.play();
+          if (result && typeof result.then === 'function') {
+            await result;
+          }
+          return true;
+        }
+      } catch (e) {
+        console.log('judge audio element play failed', e);
+      }
+
+      try {
+        if (fallbackSrc) {
+          const audio = new Audio(fallbackSrc + '?v=' + cacheBust);
+          audio.preload = 'auto';
+          audio.muted = false;
+          audio.volume = 1;
+          const result = audio.play();
+          if (result && typeof result.then === 'function') {
+            await result;
+          }
+          return true;
+        }
+      } catch (e) {
+        console.log('judge audio object play failed', e);
+      }
+
+      return false;
+    };
+
+    const triggerTelopAnimation = (type, text) => {
+      if (!signContainer.value) return;
+
+      animatedTelopText.value = text || '';
+      signContainer.value.style.display = 'none';
+      signContainer.value.className = 'sign-mover';
+      signContainer.value.style.animation = '';
+      if (flashBg.value) flashBg.value.style.animation = '';
+      if (sunburst.value) sunburst.value.style.animation = '';
+      if (shockwave.value) shockwave.value.style.animation = '';
+
+      void signContainer.value.offsetWidth;
+
+      const duration = type === 'incorrect' ? 2500 : 2500;
+      signContainer.value.classList.add(`type-${type}`);
+      signContainer.value.style.display = 'block';
+
+      if (type === 'correct') {
+        signContainer.value.style.animation = 'cutInCorrect 2.5s forwards';
+        if (shockwave.value) shockwave.value.style.animation = 'waveExpand 2.5s forwards';
+      } else if (type === 'incorrect') {
+        signContainer.value.style.animation = 'cutInIncorrect 2.5s forwards';
+      } else if (type === 'answer') {
+        signContainer.value.style.animation = 'cutInCorrect 2.5s forwards';
+        if (shockwave.value) shockwave.value.style.animation = 'waveExpand 2.5s forwards';
+      }
+
+      setTimeout(() => {
+        if (!signContainer.value) return;
+        signContainer.value.style.display = 'none';
+        signContainer.value.className = 'sign-mover';
+        signContainer.value.style.animation = '';
+        if (shockwave.value) shockwave.value.style.animation = '';
+      }, duration);
+    };
+
+
+    const playButtonSound = async () => {
+      try {
+        if (buttonAudio.value) {
+          buttonAudio.value.pause();
+          buttonAudio.value.currentTime = 0;
+          buttonAudio.value.muted = false;
+          buttonAudio.value.volume = 1;
+          const result = buttonAudio.value.play();
+          if (result && typeof result.then === 'function') {
+            await result;
+          }
+          return true;
+        }
+      } catch (e) {
+        console.log('button audio element play failed', e);
+      }
+
+      try {
+        const audio = new Audio('./button.mp3');
+        audio.preload = 'auto';
+        audio.muted = false;
+        audio.volume = 1;
+        const result = audio.play();
+        if (result && typeof result.then === 'function') {
+          await result;
+        }
+        return true;
+      } catch (e) {
+        console.log('button audio object play failed', e);
+      }
+
+      return false;
+    };
+
+    const startCountdown = () => {
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+
+      let remaining = 20;
+      countdown.value = String(remaining);
+
+      countdownTimer = setInterval(async () => {
+        if (state.value.buzzer?.isLocked) {
+          return;
+        }
+
+        remaining -= 1;
+        if (remaining <= 0) {
+          remaining = 0;
+          countdown.value = '0';
+          clearInterval(countdownTimer);
+          countdownTimer = null;
+          await playGongSound();
+          return;
+        }
+        countdown.value = String(remaining);
+      }, 1000);
+    };
+
+    const startTyping = (text) => {
+      if (typingTimer) {
+        clearInterval(typingTimer);
+        typingTimer = null;
+      }
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+
+      countdown.value = '20';
+      animatedQuestion.value = '';
+      const chars = Array.from(text || '');
+      let i = 0;
+      typingTimer = setInterval(() => {
+        animatedQuestion.value += chars[i] ?? '';
+        i++;
+        if (i >= chars.length) {
+          clearInterval(typingTimer);
+          typingTimer = null;
+          startCountdown();
+        }
+      }, 60);
+    };
+
+    const playQuestionSound = async () => {
+      try {
+        if (questionAudio.value) {
+          questionAudio.value.pause();
+          questionAudio.value.currentTime = 0;
+          questionAudio.value.muted = false;
+          questionAudio.value.volume = 1;
+          questionAudio.value.load();
+          const result = questionAudio.value.play();
+          if (result && typeof result.then === 'function') {
+            await result;
+          }
+          return true;
+        }
+      } catch (e) {
+        console.log('audio element play failed', e);
+      }
+
+      try {
+        const audio = new Audio('./quiz_syutudai.mp3');
+        audio.preload = 'auto';
+        audio.muted = false;
+        audio.volume = 1;
+        const result = audio.play();
+        if (result && typeof result.then === 'function') {
+          await result;
+        }
+        return true;
+      } catch (e) {
+        console.log('audio object play failed', e);
+      }
+
+      return false;
+    };
+
+
+    watch(() => state.value.judgeTelopNonce, async (newNonce, oldNonce) => {
+      if (!appStarted.value) return;
+      if (!newNonce || newNonce === oldNonce) return;
+
+      const newType = state.value.judgeTelopType || '';
+      if (newType === 'correct' || newType === 'incorrect') {
+        triggerTelopAnimation(newType, state.value.judgeTelop || (newType === 'correct' ? '正解' : '不正解'));
+        await playJudgeSound(newType);
+      }
+    });
+
+    watch(() => state.value.buzzer?.winnerTeam, async (newWinner, oldWinner) => {
+      if (!appStarted.value) return;
+      if (!newWinner || newWinner === oldWinner) return;
+      await playButtonSound();
+    });
+
+    watch(monitorQuestion, async (newVal, oldVal) => {
+      const newText = newVal?.question || '';
+      const oldText = oldVal?.question || '';
+
+      if (typingTimer) {
+        clearInterval(typingTimer);
+        typingTimer = null;
+      }
+      if (revealTimer) {
+        clearTimeout(revealTimer);
+        revealTimer = null;
+      }
+
+      if (!newVal) {
+        animatedQuestion.value = '';
+        showQuestionTitle.value = false;
+        countdown.value = '20';
+        if (countdownTimer) {
+          clearInterval(countdownTimer);
+          countdownTimer = null;
+        }
+        return;
+      }
+
+      if (newText !== oldText) {
+        animatedQuestion.value = '';
+        showQuestionTitle.value = true;
+
+        await nextTick();
+        if (appStarted.value) {
+          await playQuestionSound();
+        }
+
+        revealTimer = setTimeout(() => {
+          showQuestionTitle.value = false;
+          startTyping(newText);
+        }, appStarted.value ? 1800 : 300);
+      } else if (!animatedQuestion.value) {
+        showQuestionTitle.value = false;
+        animatedQuestion.value = newText;
+        countdown.value = '20';
+      }
+    }, { immediate: true });
+
+    const isPlaceable = (targetId) => {
+      const coloredPanels = state.value.panels.filter(p => p.color !== null);
+      if (coloredPanels.length === 0) return targetId === 13;
+
+      const targetIdx = targetId - 1;
+      const row = Math.floor(targetIdx / GRID_SIZE);
+      const col = targetIdx % GRID_SIZE;
+      const directions = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+
+      for (const [dr, dc] of directions) {
+        const r = row + dr;
+        const c = col + dc;
+        if (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE) {
+          const idx = r * GRID_SIZE + c;
+          if (state.value.panels[idx].color !== null) return true;
+        }
+      }
+      return false;
+    };
+
+    const applyFlipDiff = (newPanels) => {
+      newPanels.forEach((p) => {
+        const prev = previousColors.value[p.id];
+        p.isFlipping = prev !== undefined && prev !== p.color;
+        previousColors.value[p.id] = p.color;
+        if (p.isFlipping) {
+          setTimeout(() => { p.isFlipping = false; }, 600);
+        }
+      });
+      return newPanels;
+    };
+
+    const fetchState = async () => {
+      try {
+        const res = await fetch(`${API_URL}?action=get_state`);
+        const json = await res.json();
+        if (!json.ok) return false;
+
+        const data = json.data;
+        data.panels = applyFlipDiff(data.panels);
+        state.value = data;
+        return true;
+      } catch (e) {
+        console.log('fetchState failed', e);
+        return false;
+      }
+    };
+
+    const preloadAudioElement = (el) => {
+      return new Promise((resolve) => {
+        if (!el) {
+          resolve(false);
+          return;
+        }
+
+        let done = false;
+        const finish = (ok) => {
+          if (done) return;
+          done = true;
+          el.removeEventListener('canplaythrough', onReady);
+          el.removeEventListener('loadeddata', onReady);
+          el.removeEventListener('error', onError);
+          resolve(ok);
+        };
+        const onReady = () => finish(true);
+        const onError = () => finish(false);
+
+        el.addEventListener('canplaythrough', onReady, { once: true });
+        el.addEventListener('loadeddata', onReady, { once: true });
+        el.addEventListener('error', onError, { once: true });
+
+        try {
+          el.muted = false;
+          el.volume = 1;
+          el.load();
+        } catch (e) {
+          finish(false);
+        }
+
+        setTimeout(() => finish(true), 4000);
+      });
+    };
+
+    const initializeAssets = async () => {
+      await nextTick();
+      await Promise.all([
+        fetchState(),
+        preloadAudioElement(questionAudio.value),
+        preloadAudioElement(gongAudio.value),
+        preloadAudioElement(seikaiAudio.value),
+        preloadAudioElement(fuseikaiAudio.value),
+        preloadAudioElement(buttonAudio.value)
+      ]);
+      assetsReady.value = true;
+    };
+
+    const unlockAudio = async (el) => {
+      if (!el) return false;
+      try {
+        el.muted = false;
+        el.volume = 1;
+        el.currentTime = 0;
+        const playResult = el.play();
+        if (playResult && typeof playResult.then === 'function') {
+          await playResult;
+        }
+        el.pause();
+        el.currentTime = 0;
+        return true;
+      } catch (e) {
+        console.log('unlock audio failed', e);
+        return false;
+      }
+    };
+
+    const showVideo = ref(false);
+    const mvVideo = ref(null);
+
+    const startApp = async () => {
+      // ユーザー操作コンテキスト内でオーディオをアンロック
+      await nextTick();
+      await Promise.all([
+        unlockAudio(questionAudio.value),
+        unlockAudio(gongAudio.value),
+        unlockAudio(seikaiAudio.value),
+        unlockAudio(fuseikaiAudio.value),
+        unlockAudio(buttonAudio.value)
+      ]);
+
+      // 動画オーバーレイをフェードイン表示
+      showVideo.value = true;
+      await nextTick();
+
+      if (mvVideo.value) {
+        try {
+          await mvVideo.value.play();
+        } catch (e) {
+          // 再生失敗時はそのままメイン画面へ
+          showVideo.value = false;
+          appStarted.value = true;
+        }
+      } else {
+        showVideo.value = false;
+        appStarted.value = true;
+      }
+    };
+
+    const onVideoEnded = () => {
+      // フェードアウトしてからメイン画面へ遷移
+      showVideo.value = false;
+      setTimeout(() => {
+        appStarted.value = true;
+      }, 800);
+    };
+
+    const ably = new Ably.Realtime({
+      key: 'dhHdPw.bVBfWg:yuIQBACOq-h5tDkPi1DAVbbmrDCJlFmsY8vsG8kBvKs'
+    });
+
+    const channel = ably.channels.get('quiz-monitor');
+    channel.subscribe('panel.updated', async () => {
+      await fetchState();
+    });
+
+    const controlChannel = ably.channels.get('quiz-control');
+    controlChannel.subscribe('buzzer.press', async (msg) => {
+      const teamId = msg.data?.teamId || '';
+      if (!teamId) return;
+
+      if (!state.value.buzzer) {
+        state.value.buzzer = { isLocked: true, winnerTeam: teamId, teams: {} };
+      }
+      state.value.buzzer.isLocked = true;
+      state.value.buzzer.winnerTeam = teamId;
+      if (!state.value.buzzer.teams) state.value.buzzer.teams = {};
+      for (const team of teams) {
+        if (!state.value.buzzer.teams[team.id]) {
+          state.value.buzzer.teams[team.id] = { isOnline: false, isOn: false, color: team.color };
+        }
+        state.value.buzzer.teams[team.id].isOn = team.id === teamId;
+      }
+
+      if (appStarted.value) {
+        await playButtonSound();
+      }
+    });
+
+    initializeAssets();
+
+    return { state, teamSettings, teams, isPlaceable, monitorQuestion, animatedQuestion, animatedTelopText, showQuestionTitle, questionAudio, gongAudio, seikaiAudio, fuseikaiAudio, buttonAudio, signContainer, flashBg, sunburst, shockwave, countdown, assetsReady, appStarted, startApp, questionAudioSrc, gongAudioSrc, seikaiAudioSrc, fuseikaiAudioSrc, buttonAudioSrc, judgeTelopClass, showVideo, mvVideo, onVideoEnded };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>

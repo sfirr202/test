@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QUIZ ATTACK CHANCE — コントローラー</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700;900&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --orange: #f78419;
+      --orange-dark: #ff5900;
+      --orange-mid: #FF9A2E;
+      --orange-light: #FFD080;
+      --orange-pale: #FFF3DC;
+      --text-dark: #2D1A00;
+      --text-mid: #6B3A00;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif;
+      background: var(--orange-pale);
+      min-height: 100vh;
+    }
+
+    @keyframes stripe-flow {
+      from { background-position: 0 0; }
+      to   { background-position: 28px 28px; }
+    }
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(255,123,0,0.06) 0px, rgba(255,123,0,0.06) 2px,
+        transparent 2px, transparent 20px
+      );
+      z-index: 0;
+      pointer-events: none;
+      animation: stripe-flow 6s linear infinite;
+    }
+
+    #app { position: relative; z-index: 1; }
+
+    /* === HEADER === */
+    .page-header {
+      background: linear-gradient(95deg, var(--orange) 0%, var(--orange-dark) 100%);
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 4px 0 rgba(0,0,0,0.15), 0 6px 16px rgba(200,80,0,0.25);
+      position: relative;
+    }
+    .page-header::after {
+      content: '';
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 4px;
+      background: repeating-linear-gradient(90deg, #fff 0px, #fff 12px, var(--orange-light) 12px, var(--orange-light) 24px);
+      opacity: 0.35;
+    }
+    .header-diamond {
+      width: 10px; height: 10px;
+      background: #fff;
+      transform: rotate(45deg);
+      opacity: 0.9;
+      flex-shrink: 0;
+    }
+    .header-title {
+      font-size: 18px;
+      font-weight: 600;
+      color: #fff;
+      letter-spacing: 0.12em;
+      /* text-shadow: 0 2px 0 rgba(0,0,0,0.2); */
+    }
+
+    /* === CARDS === */
+    .card {
+      background: #fff;
+      border-radius: 16px;
+      box-shadow: 0 6px 0 rgba(180,100,0,0.12), 0 10px 28px rgba(0,0,0,0.08);
+      border: 2px solid var(--orange-light);
+      overflow: hidden;
+    }
+    .card-header {
+      background: linear-gradient(135deg, var(--orange-dark) 0%, var(--orange) 100%);
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-header h2 {
+      font-size: 18px;
+      font-weight: 600;
+      color: #fff;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .card-body { padding: 16px; }
+
+    /* === PANEL GRID === */
+    .panel-grid-wrap {
+      background: linear-gradient(135deg, #FFFBE0 0%, #FFD700 10%, #C8960C 22%, #FFE555 35%, #FFD700 48%, #A0750A 60%, #FFD700 72%, #FFF3B0 84%, #E8B000 94%, #FFFBE0 100%);
+      border-radius: 10px;
+      padding: 10px;
+      box-shadow: 0 0 0 2px rgba(255,248,180,0.9), 0 0 0 4px rgba(140,100,0,0.3), 0 6px 0 rgba(0,0,0,0.18), 0 10px 28px rgba(160,110,0,0.35);
+    }
+    .panel-grid-inner {
+      background: #fff;
+      border-radius: 6px;
+      padding: 4px;
+      box-shadow: inset 0 2px 6px rgba(0,0,0,0.12);
+    }
+    .panel-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 3px;
+    }
+    .panel-cell {
+      aspect-ratio: 1;
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-weight: 900;
+      font-size: clamp(11px, 2.2vw, 20px);
+      background: #E8E0D0;
+      box-shadow: inset 0 -3px 0 rgba(0,0,0,0.12), inset 0 2px 0 rgba(255,255,255,0.5);
+      position: relative;
+      overflow: hidden;
+      color: rgba(80,50,20,0.6);
+      transition: filter 0.1s;
+      user-select: none;
+    }
+    .panel-cell:hover { filter: brightness(1.06); }
+    .panel-cell.is-colored { color: rgba(255,255,255,0.95); text-shadow: 0 2px 4px rgba(0,0,0,0.3); }
+    .panel-cell .selected-ring {
+      position: absolute; inset: 0;
+      border: 4px solid #FF3030;
+      border-radius: 5px;
+      pointer-events: none;
+    }
+    .flipping { animation: flip-anim 0.6s ease-in-out; }
+    @keyframes flip-anim {
+      0%   { transform: rotateY(0deg); }
+      50%  { transform: rotateY(90deg); filter: brightness(1.5); }
+      100% { transform: rotateY(0deg); }
+    }
+    .placeable-glow {
+      outline: 3px solid var(--orange);
+      outline-offset: -2px;
+      animation: glow-pulse 1.5s infinite;
+    }
+    @keyframes glow-pulse {
+      0%, 100% { outline-color: var(--orange); }
+      50%       { outline-color: var(--orange-light); }
+    }
+
+    /* === BUZZER CARDS === */
+    .buzzer-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .buzzer-card {
+      background: #fff;
+      border-radius: 12px;
+      border: 2px solid #E8D9B8;
+      overflow: hidden;
+      box-shadow: 0 3px 0 rgba(0,0,0,0.08);
+    }
+    .buzzer-team-area {
+      padding: 12px 10px 8px;
+      text-align: center;
+      font-size: 18px;
+      font-weight: 900;
+      position: relative;
+    }
+    .buzzer-online-badge {
+      position: absolute; top: 6px; right: 7px;
+      display: flex; align-items: center; gap: 3px;
+      font-size: 9px; font-weight: 700; color: #888;
+    }
+    .buzzer-dot { width: 6px; height: 6px; border-radius: 50%; }
+    .buzzer-dot.online  { background: #22c55e; box-shadow: 0 0 4px #22c55e; }
+    .buzzer-dot.offline { background: #94a3b8; }
+    .buzzer-footer { display: flex; border-top: 2px solid #E8D9B8; }
+    .buzzer-on-badge {
+      width: 52px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 900; color: #fff;
+    }
+    .buzzer-status-text {
+      flex: 1; padding: 9px 6px;
+      text-align: center; font-size: 11px; font-weight: 700;
+      border-left: 2px solid #E8D9B8;
+      cursor: pointer; transition: background 0.15s;
+    }
+    .buzzer-status-text:hover { background: #FFF3DC; }
+    .buzzer-status-text.unlocked { color: #16a34a; background: #f0fdf4; }
+    .buzzer-status-text.locked   { color: #dc2626; }
+
+    /* === STATUS BADGE === */
+    .status-badge {
+      display: inline-flex; align-items: center;
+      padding: 5px 12px; border-radius: 50px;
+      font-size: 11px; font-weight: 700; white-space: nowrap;
+    }
+    .status-badge.locked   { background: #fee2e2; color: #dc2626; border: 1px solid #fca5a5; }
+    .status-badge.unlocked { background: #dcfce7; color: #16a34a; border: 1px solid #86efac; }
+
+    /* === BUTTONS === */
+    .btn-orange {
+      background: linear-gradient(180deg, var(--orange-mid) 0%, var(--orange) 100%);
+      color: #fff; border: none; border-radius: 10px;
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif; font-weight: 900;
+      font-size: 14px; padding: 13px 18px; width: 100%;
+      cursor: pointer; letter-spacing: 0.05em;
+      box-shadow: 0 5px 0 var(--orange-dark), 0 8px 16px rgba(200,80,0,0.2);
+      transition: all 0.1s;
+    }
+    .btn-orange:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--orange-dark); }
+
+    .btn-team {
+      border: none; border-radius: 10px; padding: 13px 10px;
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif; font-size: 13px; font-weight: 900;
+      color: rgba(255,255,255,0.95); cursor: pointer;
+      transition: all 0.1s; letter-spacing: 0.05em;
+    }
+    .btn-team:active { transform: translateY(3px); }
+
+    .btn-pass {
+      background: #F9F4EB; border: 2px solid #E8D9B8;
+      color: var(--text-mid); padding: 12px 18px;
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif; font-size: 13px; font-weight: 700;
+      width: 100%; border-radius: 10px; cursor: pointer; transition: background 0.15s;
+    }
+    .btn-pass:hover { background: #FFF3DC; }
+
+    .btn-reset {
+      background: #fff; border: 2px solid #fca5a5;
+      color: #dc2626; padding: 10px 16px;
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif; font-size: 12px; font-weight: 900;
+      border-radius: 10px; cursor: pointer; transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .btn-reset:hover { background: #fef2f2; }
+    .btn-reset.full { width: 100%; padding: 14px; font-size: 14px; }
+
+    .btn-sm {
+      font-size: 11px; padding: 7px 12px; border-radius: 8px; font-weight: 700;
+      cursor: pointer; border: 2px solid var(--orange-light);
+      background: rgba(255,255,255,0.6); color: var(--text-mid);
+      font-family: 'Roboto', 'Noto Sans JP', sans-serif; transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .btn-sm:hover { background: #FFF3DC; }
+    .btn-sm.active { background: var(--orange); color: #fff; border-color: var(--orange); }
+
+    .btn-cancel {
+      font-size: 11px; color: #bbb; background: none; border: none;
+      cursor: pointer; text-align: center; width: 100%; padding: 6px;
+      text-decoration: underline; font-family: 'Roboto', 'Noto Sans JP', sans-serif;
+    }
+
+    /* === QUIZ DETAIL === */
+    .quiz-detail {
+      background: #FFFAF0; border: 2px solid #E8D9B8;
+      border-radius: 12px; padding: 14px;
+    }
+    .quiz-label {
+      font-size: 10px; font-weight: 700; letter-spacing: 0.2em;
+      text-transform: uppercase; margin-bottom: 4px;
+    }
+    .quiz-answer {
+      font-size: 22px; font-weight: 900; color: var(--orange-dark);
+    }
+    .quiz-question {
+      font-size: 12px; color: #7A5020; line-height: 1.75;
+    }
+
+    /* === MISC === */
+    .error-box {
+      background: #fef2f2; border: 2px solid #fca5a5;
+      border-radius: 10px; padding: 12px 16px;
+      color: #dc2626; font-size: 13px; font-weight: 700;
+    }
+    .empty-state {
+      border: 2px dashed #E8D9B8; border-radius: 12px;
+      padding: 40px 20px; text-align: center;
+      color: #C8A060; font-size: 14px; font-weight: 700;
+    }
+    .success-box {
+      background: #dcfce7; border: 2px solid #86efac;
+      border-radius: 10px; padding: 12px 16px;
+      text-align: center; color: #16a34a;
+      font-weight: 700; font-size: 13px;
+    }
+    .attack-label {
+      font-size: 10px; color: var(--orange-dark);
+      font-weight: 900; letter-spacing: 0.15em; margin-bottom: 8px;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Header -->
+  <div class="page-header">
+    <img src="./image/logo_yoko.png" alt="パネルクイズ アタック25" style="height:38px; width:auto; object-fit:contain; display:block; flex-shrink:0;">
+    <div style="width:2px; height:32px; background:rgba(255,255,255,0.35); border-radius:1px; flex-shrink:0;"></div>
+    <div class="header-title">コントローラー</div>
+  </div>
+
+  <!-- Main layout -->
+  <div style="padding: 20px; display: flex; gap: 20px; align-items: flex-start; max-width: 1100px; margin: 0 auto;">
+
+    <!-- Left column -->
+    <div style="display: flex; flex-direction: column; gap: 16px; flex: 0 0 auto; width: min(42vw, 380px);">
+
+      <!-- Panel grid card -->
+      <div class="card">
+        <div class="card-header">
+          <h2>パネル操作</h2>
+          <button
+            @click="toggleCandidates"
+            class="btn-sm"
+            :class="state.showPlaceableCandidates ? 'active' : ''"
+          >候補 {{ state.showPlaceableCandidates ? 'ON' : 'OFF' }}</button>
+        </div>
+        <div class="card-body">
+          <div class="panel-grid-wrap">
+            <div class="panel-grid-inner">
+              <div class="panel-grid">
+                <div
+                  v-for="panel in state.panels"
+                  :key="panel.id"
+                  @click="selectPanel(panel)"
+                  class="panel-cell"
+                  :class="[
+                    panel.isFlipping ? 'flipping' : '',
+                    panel.color ? 'is-colored' : '',
+                    (!panel.color && state.showPlaceableCandidates && isPlaceable(panel.id)) ? 'placeable-glow' : ''
+                  ]"
+                  :style="panel.color ? {
+                    background: teamSettings[panel.color].bg,
+                    boxShadow: `inset 0 -3px 0 ${teamSettings[panel.color].dark}, inset 0 2px 0 rgba(255,255,255,0.3)`
+                  } : {}"
+                >
+                  <span>{{ panel.displayId }}</span>
+                  <div v-if="state.selectedPanelId === panel.id" class="selected-ring"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Buzzer card -->
+      <div class="card">
+        <div class="card-header">
+          <h2>早押しボタン管理</h2>
+          <span class="status-badge" :class="state.buzzer?.isLocked ? 'locked' : 'unlocked'">
+            {{ state.buzzer?.isLocked ? '🔒 ロック中' : '✅ 受付中' }}
+          </span>
+        </div>
+        <div class="card-body" style="display: flex; flex-direction: column; gap: 12px;">
+          <div style="font-size: 12px; color: #8B6030; font-weight: 700;">
+            押したチーム：<strong style="color: var(--orange-dark);">{{ state.buzzer?.winnerTeam ? state.buzzer.winnerTeam.replace('team', 'Team') : '—' }}</strong>
+          </div>
+          <div class="buzzer-grid">
+            <div v-for="team in buzzerTeams" :key="team.id" class="buzzer-card">
+              <div class="buzzer-team-area" :style="{ color: team.color }">
+                <div class="buzzer-online-badge">
+                  <div class="buzzer-dot" :class="buzzerTeamState(team.id).isOnline ? 'online' : 'offline'"></div>
+                  {{ buzzerTeamState(team.id).isOnline ? 'ONLINE' : 'OFFLINE' }}
+                </div>
+                {{ team.label }}
+              </div>
+              <div class="buzzer-footer">
+                <div class="buzzer-on-badge" :style="{ background: buzzerTeamState(team.id).isOn ? team.color : '#94a3b8' }">
+                  {{ buzzerTeamState(team.id).isOn ? 'ON' : 'OFF' }}
+                </div>
+                <div
+                  class="buzzer-status-text"
+                  :class="state.buzzer?.isLocked ? 'locked' : 'unlocked'"
+                  @click="resetBuzzer"
+                >{{ state.buzzer?.isLocked ? 'ロック中' : '受付中' }}</div>
+              </div>
+            </div>
+          </div>
+          <button @click="resetBuzzer" class="btn-orange">早押し受付開始 / リセット</button>
+        </div>
+      </div>
+
+    </div><!-- /left -->
+
+    <!-- Right column: management -->
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 16px; min-width: 0;">
+      <div class="card">
+        <div class="card-header">
+          <h2>管理画面</h2>
+          <button @click="resetAllPanels" class="btn-reset">すべてをリセット</button>
+        </div>
+        <div class="card-body" style="display: flex; flex-direction: column; gap: 14px;">
+
+          <div v-if="state.errorMessage" class="error-box">{{ state.errorMessage }}</div>
+
+          <div v-if="!selectedPanel" class="empty-state">パネルを選択してください</div>
+
+          <template v-else>
+            <!-- Quiz info -->
+            <div class="quiz-detail">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <span style="background: var(--orange); color: #fff; padding: 3px 12px; border-radius: 20px; font-size: 12px; font-weight: 900;">No. {{ selectedPanel.displayId }}</span>
+                <span style="font-size: 11px; color: #A07040; font-weight: 700;">{{ selectedPanel.category }}</span>
+              </div>
+              <div class="quiz-label" style="color: #A07040;">問題文</div>
+              <p class="quiz-question" style="margin-bottom: 14px;">{{ selectedPanel.question }}</p>
+              <div class="quiz-label" style="color: var(--orange-dark);">正解</div>
+              <p class="quiz-answer">{{ selectedPanel.answer }}</p>
+            </div>
+
+            <!-- Step 1: send question -->
+            <div v-if="state.interactionStep === 1 && !selectedPanel.color">
+              <button @click="sendQuestion" class="btn-orange" style="font-size: 15px; padding: 16px;">
+                📺&nbsp; モニターに問題を出題する
+              </button>
+            </div>
+
+            <!-- Step 2: assign color or pass -->
+            <div v-if="state.interactionStep === 2" style="display: flex; flex-direction: column; gap: 12px;">
+              <div class="success-box">✓ モニターへ送信しました！</div>
+              <div>
+                <p style="font-size: 12px; color: #A07040; font-weight: 700; margin-bottom: 8px;">正解したチームの色を選択：</p>
+                <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;">
+                  <button
+                    v-for="(config, key) in teamSettings"
+                    :key="key"
+                    @click="assignColor(key)"
+                    class="btn-team"
+                    :style="{ background: config.bg, boxShadow: `0 4px 0 ${config.dark}` }"
+                  >{{ config.label }}</button>
+                </div>
+              </div>
+              <button @click="markAsPassed" class="btn-pass">
+                正解チームなし（スルー・新しい問題へ）
+              </button>
+              <button @click="resetInteraction" class="btn-cancel">操作をキャンセル</button>
+            </div>
+
+            <!-- Attack chance mode -->
+            <div v-if="selectedPanel.color && state.interactionStep === 1" style="border-top: 2px dashed #E8D9B8; padding-top: 14px;">
+              <div class="attack-label">!! ATTACK CHANCE MODE !!</div>
+              <button @click="clearColor" class="btn-reset full">
+                このパネルの色を解除する（新しい問題へ）
+              </button>
+            </div>
+          </template>
+
+        </div>
+      </div>
+    </div><!-- /right -->
+
+  </div>
+</div>
+
+<script>
+const { createApp, ref, computed } = Vue;
+
+createApp({
+  setup() {
+    const GRID_SIZE = 5;
+    const API_URL = 'https://idservice.jp/bs_birthday/26.03/bs_quiz_system/panel_api.php';
+
+    const teamSettings = {
+      red:    { name: 'RED TEAM',    label: 'Team01', colorClass: 'bg-[#F25C54]', bg: '#F25C54', dark: '#C03030' },
+      blue:   { name: 'BLUE TEAM',   label: 'Team02', colorClass: 'bg-[#29C5E3]', bg: '#29C5E3', dark: '#1A8FAA' },
+      green:  { name: 'GREEN TEAM',  label: 'Team03', colorClass: 'bg-[#76C855]', bg: '#76C855', dark: '#4A9030' },
+      yellow: { name: 'YELLOW TEAM', label: 'Team04', colorClass: 'bg-[#F4D05B]', bg: '#F4D05B', dark: '#C4A020' },
+    };
+
+    const buzzerTeams = [
+      { id: 'team01', label: 'Team01', color: '#F25C54' },
+      { id: 'team02', label: 'Team02', color: '#29C5E3' },
+      { id: 'team03', label: 'Team03', color: '#76C855' },
+      { id: 'team04', label: 'Team04', color: '#F4D05B' }
+    ];
+
+    const state = ref({
+      panels: [],
+      quizList: [],
+      nextAvailableId: 26,
+      showPlaceableCandidates: false,
+      selectedPanelId: null,
+      interactionStep: 0,
+      errorMessage: ''
+    });
+
+    const selectedPanel = computed(() =>
+      state.value.panels.find(p => p.id === state.value.selectedPanelId) || null
+    );
+
+    const loadState = async () => {
+      const res = await fetch(`${API_URL}?action=get_state`);
+      const json = await res.json();
+      if (json.ok) state.value = { ...json.data };
+    };
+
+    const saveState = async () => {
+      const payload = JSON.parse(JSON.stringify(state.value));
+      payload.panels.forEach(p => p.isFlipping = false);
+      const res = await fetch(`${API_URL}?action=save_state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (!json.ok) alert('保存失敗');
+    };
+
+    const triggerFlip = (idx) => {
+      state.value.panels[idx].isFlipping = true;
+      setTimeout(() => state.value.panels[idx].isFlipping = false, 600);
+    };
+
+    const getQuizByDisplayId = (displayId) => {
+      return state.value.quizList.find(q => Number(q.id) === Number(displayId)) || null;
+    };
+
+    const applyQuizToPanel = (panel, displayId) => {
+      const quiz = getQuizByDisplayId(displayId);
+      panel.displayId = displayId;
+      panel.questionId = quiz?.id ?? null;
+      panel.category = quiz?.category ?? '';
+      panel.question = quiz?.question_text ?? `問題 ${displayId}`;
+      panel.answer = quiz?.answer ?? '';
+      panel.explanation = quiz?.explanation ?? '';
+    };
+
+    const isPlaceable = (targetId) => {
+      const coloredPanels = state.value.panels.filter(p => p.color !== null);
+      if (coloredPanels.length === 0) return targetId === 13;
+      const targetIdx = targetId - 1;
+      const row = Math.floor(targetIdx / GRID_SIZE);
+      const col = targetIdx % GRID_SIZE;
+      const directions = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+      for (const [dr, dc] of directions) {
+        const r = row + dr; const c = col + dc;
+        if (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE) {
+          if (state.value.panels[r * GRID_SIZE + c].color !== null) return true;
+        }
+      }
+      return false;
+    };
+
+    const toggleCandidates = async () => {
+      state.value.showPlaceableCandidates = !state.value.showPlaceableCandidates;
+      await saveState();
+    };
+
+    const selectPanel = async (panel) => {
+      state.value.errorMessage = '';
+      if (panel.color === null && !isPlaceable(panel.id)) {
+        const coloredPanels = state.value.panels.filter(p => p.color !== null);
+        state.value.errorMessage = coloredPanels.length === 0
+          ? '最初は中央（13番）しか選択できません。'
+          : '色が塗られているパネルに隣接した場所しか選択できません。';
+        state.value.selectedPanelId = null;
+        state.value.interactionStep = 0;
+        await saveState();
+        return;
+      }
+      state.value.selectedPanelId = panel.id;
+      state.value.interactionStep = 1;
+      await saveState();
+    };
+
+    const sendQuestion = async () => {
+      state.value.interactionStep = 2;
+      await saveState();
+    };
+
+    const assignColor = async (color) => {
+      if (!selectedPanel.value) return;
+      const targetIdx = state.value.panels.findIndex(p => p.id === selectedPanel.value.id);
+      state.value.panels[targetIdx].color = color;
+      state.value.panels[targetIdx].status = 'filled';
+      triggerFlip(targetIdx);
+      const directions = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+      const row = Math.floor(targetIdx / GRID_SIZE);
+      const col = targetIdx % GRID_SIZE;
+      directions.forEach(([dr, dc]) => {
+        let r = row + dr; let c = col + dc; const path = [];
+        while (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE) {
+          const idx = r * GRID_SIZE + c;
+          const p = state.value.panels[idx];
+          if (!p.color) break;
+          if (p.color === color) { path.forEach(i => { state.value.panels[i].color = color; triggerFlip(i); }); break; }
+          else { path.push(idx); }
+          r += dr; c += dc;
+        }
+      });
+      setTimeout(async () => {
+        state.value.selectedPanelId = null;
+        state.value.interactionStep = 0;
+        state.value.errorMessage = '';
+        await saveState();
+      }, 650);
+    };
+
+    const markAsPassed = async () => {
+      if (!selectedPanel.value) return;
+      if (state.value.nextAvailableId > state.value.quizList.length) {
+        state.value.errorMessage = `問題を全て使い切りました。`;
+        await saveState(); return;
+      }
+      const targetIdx = state.value.panels.findIndex(p => p.id === selectedPanel.value.id);
+      applyQuizToPanel(state.value.panels[targetIdx], state.value.nextAvailableId);
+      state.value.nextAvailableId++;
+      triggerFlip(targetIdx);
+      setTimeout(async () => {
+        state.value.selectedPanelId = null;
+        state.value.interactionStep = 0;
+        state.value.errorMessage = '';
+        await saveState();
+      }, 650);
+    };
+
+    const clearColor = async () => {
+      if (!selectedPanel.value) return;
+      if (state.value.nextAvailableId > state.value.quizList.length) {
+        state.value.errorMessage = `問題を全て使い切りました。`;
+        await saveState(); return;
+      }
+      const targetIdx = state.value.panels.findIndex(p => p.id === selectedPanel.value.id);
+      state.value.panels[targetIdx].color = null;
+      state.value.panels[targetIdx].status = 'vacant';
+      applyQuizToPanel(state.value.panels[targetIdx], state.value.nextAvailableId);
+      state.value.nextAvailableId++;
+      triggerFlip(targetIdx);
+      setTimeout(async () => {
+        state.value.selectedPanelId = null;
+        state.value.interactionStep = 0;
+        state.value.errorMessage = '';
+        await saveState();
+      }, 650);
+    };
+
+    const resetInteraction = async () => {
+      state.value.selectedPanelId = null;
+      state.value.interactionStep = 0;
+      state.value.errorMessage = '';
+      await saveState();
+    };
+
+    const buzzerTeamState = (teamId) =>
+      state.value.buzzer?.teams?.[teamId] || { isOnline: false, isOn: false };
+
+    const resetBuzzer = async () => {
+      const res = await fetch(`${API_URL}?action=buzzer_reset`);
+      const json = await res.json();
+      if (json.ok) { state.value = { ...json.data }; }
+      else { alert('早押しリセット失敗'); }
+    };
+
+    const reloadQuizzes = async () => {
+      const res = await fetch(`${API_URL}?action=reload_quizzes`);
+      const json = await res.json();
+      if (json.ok) { state.value = { ...json.data }; }
+      else { alert('問題再読込失敗'); }
+    };
+
+    const resetAllPanels = async () => {
+      if (!window.confirm('盤面をすべて初期状態に戻します。よろしいですか？')) return;
+      const res = await fetch(`${API_URL}?action=reset`);
+      const json = await res.json();
+      if (json.ok) { state.value = { ...json.data }; }
+      else { alert('リセット失敗'); }
+    };
+
+    reloadQuizzes();
+
+    const ably = new Ably.Realtime({ key: 'dhHdPw.bVBfWg:yuIQBACOq-h5tDkPi1DAVbbmrDCJlFmsY8vsG8kBvKs' });
+    const channel = ably.channels.get('quiz-monitor');
+    channel.subscribe('panel.updated', async () => { await loadState(); });
+
+    return {
+      state, teamSettings, selectedPanel, isPlaceable,
+      toggleCandidates, selectPanel, sendQuestion,
+      assignColor, markAsPassed, clearColor, resetInteraction,
+      reloadQuizzes, resetAllPanels,
+      buzzerTeams, buzzerTeamState, resetBuzzer
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
